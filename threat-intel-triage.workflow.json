@@ -1,0 +1,772 @@
+{
+  "name": "Threat Intel Triage (AI SOC Analyst)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "threat-intel",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "2d7f9854-4a2d-48d0-a3de-a984450f7e8f",
+      "name": "Webhook Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c73ec33d-e893-48e5-919b-bf289784399c"
+    },
+    {
+      "parameters": {
+        "formTitle": "Threat Intel Triage",
+        "formDescription": "Paste a suspicious IP, URL, domain or log line. An AI analyst will triage it.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Indicator",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "e.g. 185.220.101.1 or http://bad.example/payload.exe"
+            },
+            {
+              "fieldLabel": "Reported by"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "28cbdb88-da10-439c-82f6-5db2d97abbee",
+      "name": "Form Intake",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "758b7889-16d4-4a83-bd3a-6c56c8ce8e85"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": true,
+        "filters": {
+          "q": "subject:(\"[THREAT]\") is:unread"
+        },
+        "options": {}
+      },
+      "id": "0e549e59-0f00-4a32-8f58-9e30582a5306",
+      "name": "Gmail Alert Intake",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "42ef4ebc-9279-4ee6-8a50-01fb1172f4f1",
+              "name": "raw_input",
+              "value": "={{ $json.body.indicator || $json.body.log || $json.body.text || JSON.stringify($json.body) }}",
+              "type": "string"
+            },
+            {
+              "id": "07c6f9c3-b155-40d1-95e7-35d7edf2beb4",
+              "name": "source",
+              "value": "webhook",
+              "type": "string"
+            },
+            {
+              "id": "59860987-4ee0-4ee9-9148-eab13f67ff9e",
+              "name": "reporter",
+              "value": "={{ $json.body.reporter || 'api' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a266397a-8b90-4a98-be01-06ae515ad9c7",
+      "name": "Normalize Webhook",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "48d14eb4-d564-42e6-80fb-8b8fee3ef93f",
+              "name": "raw_input",
+              "value": "={{ $json.Indicator }}",
+              "type": "string"
+            },
+            {
+              "id": "7bd020bb-b4ec-4cab-b921-6c75e2cc4d03",
+              "name": "source",
+              "value": "form",
+              "type": "string"
+            },
+            {
+              "id": "d41e2404-3c87-422f-a9ff-1d844c030fc9",
+              "name": "reporter",
+              "value": "={{ $json['Reported by'] || 'form user' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "65e46cb7-9ced-4639-aeb7-6b2c31f77807",
+      "name": "Normalize Form",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "054930e6-c683-4622-a1c5-356951864a9b",
+              "name": "raw_input",
+              "value": "={{ ($json.Subject || '') + ' ' + ($json.snippet || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "a060dacb-423d-4511-b7c5-e1bb82ad830c",
+              "name": "source",
+              "value": "gmail",
+              "type": "string"
+            },
+            {
+              "id": "1aa68e12-77c1-4221-932b-0449c7640bef",
+              "name": "reporter",
+              "value": "={{ $json.From || 'email' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "253f6ab9-914c-404e-ba3f-8e3510eac447",
+      "name": "Normalize Gmail",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Detects what kind of indicator came in and pulls it out of free text / log lines.\nconst raw = String($json.raw_input || '').trim();\n\nconst urlRe = /\\bh(?:xx|tt)ps?:\\/\\/[^\\s\"'<>]+/i;\nconst ipRe = /\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b/;\nconst domainRe = /\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:[a-z]{2,24})\\b/i;\n\n// Un-defang common analyst notation: hxxp://, [.], (.)\nconst clean = raw.replace(/hxxp/gi, 'http').replace(/\\[\\.\\]|\\(\\.\\)/g, '.');\n\nconst isPrivate = (ip) => /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|0\\.)/.test(ip);\n\nlet type = 'none', value = '';\nconst url = clean.match(urlRe);\nif (url) { type = 'url'; value = url[0].replace(/[).,;]+$/, ''); }\nelse {\n  const ips = (clean.match(new RegExp(ipRe.source, 'g')) || []);\n  const publicIp = ips.find(ip => !isPrivate(ip)) || ips[0];\n  if (publicIp) { type = 'ip'; value = publicIp; }\n  else {\n    const d = clean.match(domainRe);\n    if (d) { type = 'domain'; value = d[0].toLowerCase(); }\n  }\n}\n\n// Pre-compute lookup paths so the HTTP nodes stay simple.\nlet vt_path = '', urlhaus_endpoint = 'host', urlhaus_param = 'host', urlhaus_value = value;\nif (type === 'ip') vt_path = 'ip_addresses/' + value;\nif (type === 'domain') vt_path = 'domains/' + value;\nif (type === 'url') {\n  const id = Buffer.from(value).toString('base64').replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\n  vt_path = 'urls/' + id;\n  urlhaus_endpoint = 'url'; urlhaus_param = 'url';\n}\n\nreturn {\n  json: {\n    received_at: new Date().toISOString(),\n    source: $json.source,\n    reporter: $json.reporter,\n    raw_input: raw.slice(0, 2000),\n    ioc_type: type,\n    ioc: value,\n    private_ip: type === 'ip' && isPrivate(value),\n    vt_path, urlhaus_endpoint, urlhaus_param, urlhaus_value,\n  }\n};"
+      },
+      "id": "8eb4c9f7-1367-4910-9497-73f1d9b17328",
+      "name": "Extract Indicator",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "71c35ad8-7d2d-48c7-927f-d8a89f91abc0",
+              "leftValue": "={{ $json.ioc_type }}",
+              "rightValue": "none",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "971c0feb-1f5c-43f6-99bb-7b7b21fe81db",
+      "name": "Has Indicator?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "39a582a2-09c6-4625-acee-610b6802ed1d",
+              "leftValue": "={{ $json.ioc_type }}",
+              "rightValue": "ip",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c9a4d654-261f-42df-b233-4628c5e3493a",
+      "name": "Is IP?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "GET",
+        "url": "https://api.abuseipdb.com/api/v2/check",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "ipAddress",
+              "value": "={{ $('Extract Indicator').item.json.ioc }}"
+            },
+            {
+              "name": "maxAgeInDays",
+              "value": "90"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "cd5827bd-5a2e-4cd2-bb23-35e27610a0ce",
+      "name": "AbuseIPDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "GET",
+        "url": "=https://www.virustotal.com/api/v3/{{ $('Extract Indicator').item.json.vt_path }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "c8f62ef8-3e52-4022-99e0-2a749527e275",
+      "name": "VirusTotal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "url": "=https://urlhaus-api.abuse.ch/v1/{{ $('Extract Indicator').item.json.urlhaus_endpoint }}/",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "={{ $('Extract Indicator').item.json.urlhaus_param }}",
+              "value": "={{ $('Extract Indicator').item.json.urlhaus_value }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "7bfb0f90-ff90-4398-9556-4463e1b5919b",
+      "name": "URLhaus",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Collects the three API results into one compact object, plus a rule-based\n// fallback verdict so the demo still works if the AI call fails.\nconst ioc = $('Extract Indicator').item.json;\n\nfunction out(name) {\n  try {\n    if (!$(name).isExecuted) return null;\n    return $(name).item.json;\n  } catch (e) { return null; }\n}\n\nconst a = out('AbuseIPDB');\nconst v = out('VirusTotal');\nconst u = out('URLhaus');\n\nlet abuse = { checked: false };\nif (a) {\n  if (a.data) {\n    abuse = { checked: true, score: a.data.abuseConfidenceScore, reports: a.data.totalReports,\n      country: a.data.countryCode, isp: a.data.isp, usage: a.data.usageType,\n      is_tor: a.data.isTor, last_reported: a.data.lastReportedAt };\n  } else abuse = { checked: true, error: String(a.error?.message || a.error || 'no data').slice(0, 200) };\n}\n\nlet vt = { checked: false };\nif (v) {\n  const attr = v.data?.attributes;\n  if (attr) {\n    const s = attr.last_analysis_stats || {};\n    vt = { checked: true, malicious: s.malicious || 0, suspicious: s.suspicious || 0,\n      harmless: s.harmless || 0, undetected: s.undetected || 0,\n      reputation: attr.reputation, categories: attr.categories ? Object.values(attr.categories).slice(0, 3) : undefined };\n  } else {\n    const msg = String(v.error?.message || v.error || '');\n    vt = { checked: true, not_found: /404|NotFound/i.test(msg), error: msg.slice(0, 200) };\n  }\n}\n\nlet uh = { checked: false };\nif (u) {\n  if (u.query_status) {\n    uh = { checked: true, status: u.query_status, threat: u.threat, url_status: u.url_status,\n      tags: u.tags, blacklists: u.blacklists, listed_urls: Array.isArray(u.urls) ? u.urls.length : undefined,\n      online_urls: Array.isArray(u.urls) ? u.urls.filter(x => x.url_status === 'online').length : undefined };\n  } else uh = { checked: true, error: String(u.error?.message || u.error || 'no data').slice(0, 200) };\n}\n\n// --- Rule-based fallback severity ---\nconst rank = ['Low', 'Medium', 'High', 'Critical'];\nlet sev = 0; const why = [];\nif (abuse.score >= 90) { sev = Math.max(sev, 2); why.push(`AbuseIPDB score ${abuse.score}`); }\nelse if (abuse.score >= 40) { sev = Math.max(sev, 1); why.push(`AbuseIPDB score ${abuse.score}`); }\nif (vt.malicious >= 10) { sev = Math.max(sev, 3); why.push(`${vt.malicious} VT engines flag it`); }\nelse if (vt.malicious >= 3) { sev = Math.max(sev, 2); why.push(`${vt.malicious} VT engines flag it`); }\nelse if (vt.malicious >= 1) { sev = Math.max(sev, 1); why.push(`${vt.malicious} VT engine flags it`); }\nif (uh.url_status === 'online' || uh.online_urls > 0) { sev = 3; why.push('live malware URL on URLhaus'); }\nelse if (uh.status === 'ok') { sev = Math.max(sev, 2); why.push('listed on URLhaus'); }\nif (sev >= 2 && abuse.score >= 90 && vt.malicious >= 5) sev = 3;\n\nreturn {\n  json: {\n    ...ioc,\n    intel: { abuseipdb: abuse, virustotal: vt, urlhaus: uh },\n    fallback_severity: ioc.ioc_type === 'none' ? 'Low' : rank[sev],\n    fallback_reason: why.length ? why.join('; ') : (ioc.ioc_type === 'none' ? 'No indicator found in input' : 'No threat intel hits'),\n  }\n};"
+      },
+      "id": "ae084525-7417-4695-a7f7-2e5565f206b1",
+      "name": "Build Intel Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Triage this alert.\n\nSource: {{ $json.source }} (reported by {{ $json.reporter }})\nIndicator type: {{ $json.ioc_type }}\nIndicator: {{ $json.ioc || 'none extracted' }}\nPrivate IP: {{ $json.private_ip }}\n\nOriginal input:\n{{ $json.raw_input }}\n\nThreat intel results (JSON):\n{{ JSON.stringify($json.intel, null, 2) }}\n\nRule-based pre-score (for reference only): {{ $json.fallback_severity }} - {{ $json.fallback_reason }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a senior SOC (Security Operations Center) analyst doing first-line alert triage.\nYou receive one suspicious indicator (IP, URL, domain or raw log line) plus threat-intel results from AbuseIPDB, VirusTotal and URLhaus.\n\nRules:\n- Base your verdict on the evidence given. Do not invent intel you were not shown.\n- Severity scale: Low (no meaningful evidence), Medium (weak or mixed signals), High (clear malicious reputation), Critical (active, confirmed threat: e.g. live malware URL, many AV engines, very high abuse score, or log line showing successful compromise).\n- Private/internal IPs cannot be checked against public intel; judge them from the log context.\n- reason: 1-2 sentences citing the specific numbers.\n- next_action: one concrete step an analyst should take now (e.g. block IP on firewall, isolate host, reset credentials, monitor).\n- confidence: Low, Medium or High.",
+          "maxIterations": 3
+        }
+      },
+      "id": "eeb19ade-a4ef-4add-9fc9-126b0302faf6",
+      "name": "AI Triage Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-flash-latest",
+        "options": {}
+      },
+      "id": "d75200ff-6474-4f43-8e80-c2587d4c7a68",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1960,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"severity\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Low\",\n        \"Medium\",\n        \"High\",\n        \"Critical\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    },\n    \"next_action\": {\n      \"type\": \"string\"\n    },\n    \"confidence\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Low\",\n        \"Medium\",\n        \"High\"\n      ]\n    }\n  },\n  \"required\": [\n    \"severity\",\n    \"reason\",\n    \"next_action\",\n    \"confidence\"\n  ]\n}"
+      },
+      "id": "d14db6dd-eda7-4ecd-b5a0-62b89c39df89",
+      "name": "Verdict Schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2140,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Merges the AI verdict with the intel. Falls back to rule-based scoring if the AI failed.\nconst s = $('Build Intel Summary').item.json;\nconst ai = $json.output;\nconst ok = ai && ['Low', 'Medium', 'High', 'Critical'].includes(ai.severity);\n\nconst verdict = ok\n  ? { severity: ai.severity, reason: ai.reason, next_action: ai.next_action, confidence: ai.confidence, verdict_by: 'Gemini AI agent' }\n  : { severity: s.fallback_severity, reason: s.fallback_reason,\n      next_action: s.fallback_severity === 'Low' ? 'Monitor; no action needed' : 'Manually review and consider blocking',\n      confidence: 'Low', verdict_by: 'Rule-based fallback (AI unavailable)' };\n\nconst i = s.intel;\nconst fmt = (x) => (x === undefined || x === null ? '' : x);\nreturn {\n  json: {\n    'Timestamp': s.received_at,\n    'Source': s.source,\n    'Reporter': s.reporter,\n    'Indicator': s.ioc || '(none)',\n    'Type': s.ioc_type,\n    'Severity': verdict.severity,\n    'Confidence': verdict.confidence,\n    'Reason': verdict.reason,\n    'Next Action': verdict.next_action,\n    'AbuseIPDB Score': i.abuseipdb.checked ? fmt(i.abuseipdb.score ?? 'error') : 'n/a',\n    'VT Malicious': i.virustotal.checked ? (i.virustotal.not_found ? 'not found' : fmt(i.virustotal.malicious ?? 'error')) : 'n/a',\n    'URLhaus': i.urlhaus.checked ? fmt(i.urlhaus.url_status || i.urlhaus.status || 'error') : 'n/a',\n    'Verdict By': verdict.verdict_by,\n    'Raw Input': s.raw_input.slice(0, 500),\n  }\n};"
+      },
+      "id": "ef243ad2-ab65-415b-bcf4-6ea4502f0510",
+      "name": "Final Verdict",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2360,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/PASTE_YOUR_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Triage Log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "c33d3b62-0dac-4439-9b10-2c2713b5ace5",
+      "name": "Log to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2600,
+        100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dc933ba4-cf9b-4667-a9af-e17d445b7df4",
+              "leftValue": "={{ $json.Severity }}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "82dde9ce-0372-4ec8-978f-3924d0e90629",
+              "leftValue": "={{ $json.Severity }}",
+              "rightValue": "Critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "489998fd-af47-4ef2-bfa2-3463c06e1170",
+      "name": "High or Critical?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2600,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_CHAT_ID",
+        "text": "={{ $json.Severity === 'Critical' ? '🚨' : '⚠️' }} {{ $json.Severity.toUpperCase() }} THREAT ALERT\n\nIndicator: {{ $json.Indicator }} ({{ $json.Type }})\nSource: {{ $json.Source }} / {{ $json.Reporter }}\n\nWhy: {{ $json.Reason }}\nNext action: {{ $json['Next Action'] }}\n\nAbuseIPDB: {{ $json['AbuseIPDB Score'] }} | VT malicious: {{ $json['VT Malicious'] }} | URLhaus: {{ $json.URLhaus }}\nConfidence: {{ $json.Confidence }} ({{ $json['Verdict By'] }})",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "cd7ff03f-8d21-4c31-99a3-9569eaeb1b4a",
+      "name": "Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2840,
+        300
+      ],
+      "webhookId": "75bbeb22-ad0c-4e09-8a37-16db4c2a0620",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## Threat Intel Triage (SOC automation demo)\n1. **Intake**: webhook, n8n form, or Gmail (subject contains `[THREAT]`)\n2. **Extract**: finds the IP / URL / domain, even inside a log line\n3. **Enrich**: AbuseIPDB (IPs only), VirusTotal, URLhaus\n4. **AI verdict**: Gemini agent returns severity, reason, next action (rule-based fallback if AI fails)\n5. **Act**: High/Critical to Telegram, everything logged to Google Sheets",
+        "height": 260,
+        "width": 520
+      },
+      "id": "79f207d2-3ac8-4a6f-ac96-99341e402ebd",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -320
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Intake": {
+      "main": [
+        [
+          {
+            "node": "Normalize Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form Intake": {
+      "main": [
+        [
+          {
+            "node": "Normalize Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Alert Intake": {
+      "main": [
+        [
+          {
+            "node": "Normalize Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Indicator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Form": {
+      "main": [
+        [
+          {
+            "node": "Extract Indicator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Gmail": {
+      "main": [
+        [
+          {
+            "node": "Extract Indicator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Indicator": {
+      "main": [
+        [
+          {
+            "node": "Has Indicator?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Indicator?": {
+      "main": [
+        [
+          {
+            "node": "Is IP?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Intel Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is IP?": {
+      "main": [
+        [
+          {
+            "node": "AbuseIPDB",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "VirusTotal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AbuseIPDB": {
+      "main": [
+        [
+          {
+            "node": "VirusTotal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VirusTotal": {
+      "main": [
+        [
+          {
+            "node": "URLhaus",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "URLhaus": {
+      "main": [
+        [
+          {
+            "node": "Build Intel Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Intel Summary": {
+      "main": [
+        [
+          {
+            "node": "AI Triage Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Triage Agent": {
+      "main": [
+        [
+          {
+            "node": "Final Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Triage Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verdict Schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Triage Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Verdict": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "High or Critical?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High or Critical?": {
+      "main": [
+        [
+          {
+            "node": "Telegram Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
